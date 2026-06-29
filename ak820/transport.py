@@ -6,6 +6,7 @@ VENDOR_ID = 0x0C45
 KNOWN_PIDS = (0x8009, 0x800A, 0xFDFD)
 REPORT_SIZE = 64
 CMD_DELAY_S = 0.035
+DEFAULT_REPORT_ID = 0x04
 
 
 def select_interface(entries: list[dict], usage_page: int | None = 0xFF00) -> dict | None:
@@ -41,15 +42,17 @@ class Device:
             self._h.close()
             self._h = None
 
-    def send_feature(self, payload: bytes) -> int:
-        assert self._h is not None, "device not open"
+    def send_feature(self, payload: bytes, report_id: int = DEFAULT_REPORT_ID) -> int:
+        if self._h is None:
+            raise RuntimeError("device not open")
         body = bytes(payload[:REPORT_SIZE]).ljust(REPORT_SIZE, b"\x00")
-        n = self._h.send_feature_report(b"\x00" + body)
+        written = self._h.send_feature_report(bytes([report_id]) + body)
         time.sleep(CMD_DELAY_S)
-        return n
+        return max(0, written - 1)
 
     def get_feature(self, report_id: int, length: int = REPORT_SIZE) -> bytes:
-        assert self._h is not None, "device not open"
+        if self._h is None:
+            raise RuntimeError("device not open")
         return bytes(self._h.get_feature_report(report_id, length + 1))
 
 
