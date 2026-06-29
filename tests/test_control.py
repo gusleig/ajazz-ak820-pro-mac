@@ -98,3 +98,57 @@ def test_cli_parser_has_new_commands():
     assert cli.build_parser().parse_args(["sync-clock"]).command == "sync-clock"
     a = cli.build_parser().parse_args(["set-sleep", "30"])
     assert a.command == "set-sleep" and a.minutes == 30
+
+
+def test_mode_data_packet_exact_bytes():
+    p = control.mode_data_packet(0x01, 0xFF, 0x10, 0x20, False, 5, 3, 0)
+    assert p[0] == 0x01                      # mode at byte 0
+    assert (p[1], p[2], p[3]) == (0xFF, 0x10, 0x20)
+    assert p[8] == 0 and p[9] == 5 and p[10] == 3 and p[11] == 0
+    assert (p[14], p[15]) == (0x55, 0xAA)    # delimiter LO,HI at 14,15
+
+
+def test_mode_data_packet_clamps_and_rainbow():
+    p = control.mode_data_packet(0x08, 0, 0, 0, True, 99, 99, 3)
+    assert p[8] == 1 and p[9] == 5 and p[10] == 5 and p[11] == 3
+
+
+def test_set_lighting_off_and_static_mapping():
+    d1 = FakeDevice(); control.set_lighting(d1, "off", 255, 0, 0)
+    data_off = d1.sends[2][0]
+    assert data_off[0] == 0x02 and data_off[9] == 0          # single-on, brightness 0
+
+    d2 = FakeDevice(); control.set_lighting(d2, "static", 0, 255, 0, brightness=4)
+    data_static = d2.sends[2][0]
+    assert data_static[0] == 0x07 and data_static[10] == 0   # breath, speed 0
+
+
+def test_set_lighting_transaction_sequence():
+    dev = FakeDevice()
+    control.set_lighting(dev, "spectrum", 1, 2, 3, brightness=5, speed=2)
+    assert dev.sends[0][0][1] == 0x18        # START
+    assert dev.sends[1][0][1] == 0x13        # mode preamble
+    assert dev.sends[2][0][0] == 0x08        # data: spectrum mode at byte 0
+    assert dev.sends[3][0][1] == 0xF0        # FINISH
+    assert all(rid == 0x00 for _, rid in dev.sends)
+
+
+def test_set_lighting_rejects_bad_mode():
+    import pytest as _pt
+    with _pt.raises(ValueError):
+        control.set_lighting(FakeDevice(), "disco", 0, 0, 0)
+
+
+def test_cli_set_rgb():
+    from ak820 import cli
+    dev = CliFakeDevice()
+    rc = cli.cmd_set_rgb("static", (0xFF, 0x00, 0x00), False, 5, 3, "left", finder=lambda: dev)
+    assert rc == 0 and dev.closed
+    assert dev.sends[2][0][0] == 0x07        # static -> breath
+    assert dev.sends[2][0][1] == 0xFF        # red
+
+
+def test_cli_parser_set_rgb():
+    from ak820 import cli
+    a = cli.build_parser().parse_args(["set-rgb", "--mode", "spectrum", "--color", "00FF00"])
+    assert a.command == "set-rgb" and a.mode == "spectrum" and a.color == (0, 255, 0)

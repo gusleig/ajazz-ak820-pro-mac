@@ -26,9 +26,22 @@ CMD_FINISH = 0xF0
 CMD_SAVE = 0x02
 CMD_TIME = 0x28
 CMD_SLEEP = 0x17
+CMD_MODE = 0x13
 
 # sleep timer: minutes -> device code (0 = never)
 SLEEP_CODES = {0: 0, 1: 1, 5: 2, 30: 3}
+
+# RGB lighting
+MAX_BRIGHTNESS = 5
+MAX_SPEED = 5
+LIGHTING_MODES = {
+    "off": 0x00, "static": 0x01, "single-on": 0x02, "single-off": 0x03,
+    "glittering": 0x04, "falling": 0x05, "colourful": 0x06, "breath": 0x07,
+    "spectrum": 0x08, "outward": 0x09, "scrolling": 0x0A, "rolling": 0x0B,
+    "rotating": 0x0C, "explode": 0x0D, "launch": 0x0E, "ripples": 0x0F,
+    "flowing": 0x10, "pulsating": 0x11, "tilt": 0x12, "shuttle": 0x13,
+}
+DIRECTIONS = {"left": 0, "down": 1, "up": 2, "right": 3}
 
 
 def control_packet(command: int, byte2: int, byte8: int) -> bytes:
@@ -76,6 +89,27 @@ def time_data_packet(year: int, month: int, day: int,
     return bytes(p)
 
 
+def mode_preamble_packet() -> bytes:
+    return control_packet(CMD_MODE, 0x00, 0x01)
+
+
+def mode_data_packet(mode: int, r: int, g: int, b: int, rainbow: bool,
+                     brightness: int, speed: int, direction: int) -> bytes:
+    """64-byte RGB lighting payload. byte 0 is the mode value (data, not a report id)."""
+    p = bytearray(REPORT_SIZE)
+    p[0] = mode & 0xFF
+    p[1] = r & 0xFF
+    p[2] = g & 0xFF
+    p[3] = b & 0xFF
+    p[8] = 1 if rainbow else 0
+    p[9] = min(brightness, MAX_BRIGHTNESS)
+    p[10] = min(speed, MAX_SPEED)
+    p[11] = direction & 0xFF
+    p[14] = DELIM_LO   # 0x55
+    p[15] = DELIM_HI   # 0xAA
+    return bytes(p)
+
+
 def sleep_data_packet(minutes: int) -> bytes:
     """64-byte sleep-timer payload. `minutes` must be one of 0 (never), 1, 5, 30."""
     if minutes not in SLEEP_CODES:
@@ -115,3 +149,27 @@ def set_sleep(dev: Device, minutes: int) -> None:
     _send(dev, start_packet())
     _send(dev, sleep_preamble_packet())
     _send(dev, sleep_data_packet(minutes))
+
+
+def set_lighting(dev: Device, mode: str, r: int, g: int, b: int, *,
+                 rainbow: bool = False, brightness: int = MAX_BRIGHTNESS,
+                 speed: int = 3, direction: str = "left") -> None:
+    """Set RGB lighting. `mode`/`direction` are names from LIGHTING_MODES/DIRECTIONS.
+
+    The reference maps "off" -> single-on at brightness 0, and "static" -> breath at
+    speed 0 (the firmware has no literal off/static mode).
+    """
+    if mode not in LIGHTING_MODES:
+        raise ValueError(f"unknown mode {mode!r}; choose from {sorted(LIGHTING_MODES)}")
+    if direction not in DIRECTIONS:
+        raise ValueError(f"unknown direction {direction!r}; choose from {sorted(DIRECTIONS)}")
+
+    if mode == "off":
+        code, speed, brightness = LIGHTING_MODES["single-on"], 0, 0
+    elif mode == "static":
+        code, speed = LIGHTING_MODES["breath"], 0
+    else:
+        code = LIGHTING_MODES[mode]
+
+    data = mode_data_packet(code, r, g, b, rainbow, brightness, speed, DIRECTIONS[direction])
+    transaction(dev, mode_preamble_packet(), data)

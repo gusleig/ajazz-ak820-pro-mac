@@ -42,6 +42,30 @@ def _parse_set(token: str) -> tuple[int, int]:
     return int(off_s, 0), int(val_s, 0)
 
 
+def _parse_color(s: str) -> tuple[int, int, int]:
+    s = s.lstrip("#")
+    if len(s) != 6:
+        raise argparse.ArgumentTypeError("color must be RRGGBB hex, e.g. FF0000")
+    return int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+
+
+def cmd_set_rgb(mode: str, color: tuple[int, int, int], rainbow: bool,
+                brightness: int, speed: int, direction: str, finder=find_device) -> int:
+    r, g, b = color
+    dev = _with_device(finder)
+    if dev is None:
+        return 1
+    try:
+        dev.open()
+        control.set_lighting(dev, mode, r, g, b, rainbow=rainbow,
+                             brightness=brightness, speed=speed, direction=direction)
+        print(f"lighting set: mode={mode} color=#{r:02x}{g:02x}{b:02x} "
+              f"brightness={brightness} speed={speed} rainbow={rainbow} dir={direction}")
+    finally:
+        dev.close()
+    return 0
+
+
 def cmd_probe_handshake(report_id: int = DEFAULT_REPORT_ID, finder=find_device) -> int:
     dev = _with_device(finder)
     if dev is None:
@@ -131,6 +155,16 @@ def build_parser() -> argparse.ArgumentParser:
     sl.add_argument("minutes", type=int, choices=[0, 1, 5, 30],
                     help="0=never, or 1 / 5 / 30 minutes")
 
+    rg = sub.add_parser("set-rgb", help="set RGB lighting")
+    rg.add_argument("--mode", default="static", choices=sorted(control.LIGHTING_MODES))
+    rg.add_argument("--color", type=_parse_color, default=(255, 255, 255),
+                    help="RRGGBB hex (default white)")
+    rg.add_argument("--rainbow", action="store_true", help="cycle colors instead of a fixed color")
+    rg.add_argument("--brightness", type=int, default=control.MAX_BRIGHTNESS,
+                    choices=range(0, control.MAX_BRIGHTNESS + 1))
+    rg.add_argument("--speed", type=int, default=3, choices=range(0, control.MAX_SPEED + 1))
+    rg.add_argument("--direction", default="left", choices=sorted(control.DIRECTIONS))
+
     pp = sub.add_parser("probe", help="developer HID discovery toolkit")
     psub = pp.add_subparsers(dest="probe_cmd", required=True)
     h = psub.add_parser("handshake", help="send 0x18 begin and read back")
@@ -154,6 +188,9 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_sync_clock(when=args.when)
     if args.command == "set-sleep":
         return cmd_set_sleep(minutes=args.minutes)
+    if args.command == "set-rgb":
+        return cmd_set_rgb(args.mode, args.color, args.rainbow,
+                           args.brightness, args.speed, args.direction)
     if args.command == "probe":
         if args.probe_cmd == "handshake":
             return cmd_probe_handshake(report_id=args.report_id)
