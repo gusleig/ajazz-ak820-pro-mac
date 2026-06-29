@@ -1,0 +1,22 @@
+[project]
+name = "ak820"
+version = "0.1.0"
+description = "macOS configuration tool for the AJAZZ AK820 Pro keyboard"
+requires-python = ">=3.11"
+dependencies = ["hidapi>=0.14"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+ak820 = "ak820.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["ak820"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
