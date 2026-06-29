@@ -143,6 +143,25 @@ def cmd_set_sleep(minutes: int, finder=find_device) -> int:
     return 0
 
 
+def cmd_recover(resync: bool = True, finder=find_device) -> int:
+    dev = _with_device(finder)
+    if dev is None:
+        return 1
+    try:
+        dev.open()
+        control.recover(dev)
+        msg = "recovered: cleared any pending transaction"
+        if resync:
+            now = datetime.datetime.now()
+            control.sync_clock(dev, now.year, now.month, now.day,
+                               now.hour, now.minute, now.second)
+            msg += f"; clock re-synced to {now:%H:%M:%S}"
+        print(msg)
+    finally:
+        dev.close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ak820", description="AJAZZ AK820 Pro config tool")
     sub = p.add_subparsers(dest="command", required=True)
@@ -164,6 +183,10 @@ def build_parser() -> argparse.ArgumentParser:
                     choices=range(0, control.MAX_BRIGHTNESS + 1))
     rg.add_argument("--speed", type=int, default=3, choices=range(0, control.MAX_SPEED + 1))
     rg.add_argument("--direction", default="left", choices=sorted(control.DIRECTIONS))
+
+    rc = sub.add_parser("recover", help="clear a stuck transaction (e.g. frozen screen)")
+    rc.add_argument("--no-resync", dest="resync", action="store_false",
+                    help="don't re-sync the clock afterward")
 
     pp = sub.add_parser("probe", help="developer HID discovery toolkit")
     psub = pp.add_subparsers(dest="probe_cmd", required=True)
@@ -191,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "set-rgb":
         return cmd_set_rgb(args.mode, args.color, args.rainbow,
                            args.brightness, args.speed, args.direction)
+    if args.command == "recover":
+        return cmd_recover(resync=args.resync)
     if args.command == "probe":
         if args.probe_cmd == "handshake":
             return cmd_probe_handshake(report_id=args.report_id)

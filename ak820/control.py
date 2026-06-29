@@ -130,6 +130,22 @@ def _send(dev: Device, packet: bytes) -> None:
         pass
 
 
+def save_packet() -> bytes:
+    return control_packet(CMD_SAVE, 0x00, 0x00)
+
+
+def recover(dev: Device) -> None:
+    """Clear a dangling/aborted multi-packet transaction.
+
+    An interrupted upload (e.g. an image upload whose data phase failed) can leave
+    the screen stuck mid-transaction and stop the clock. Sending FINISH/SAVE/FINISH
+    closes the transaction so the device resumes normal display.
+    """
+    _send(dev, finish_packet())
+    _send(dev, save_packet())
+    _send(dev, finish_packet())
+
+
 def transaction(dev: Device, preamble: bytes, data: bytes) -> None:
     """START -> preamble -> data -> FINISH(0xF0)."""
     _send(dev, start_packet())

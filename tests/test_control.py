@@ -152,3 +152,37 @@ def test_cli_parser_set_rgb():
     from ak820 import cli
     a = cli.build_parser().parse_args(["set-rgb", "--mode", "spectrum", "--color", "00FF00"])
     assert a.command == "set-rgb" and a.mode == "spectrum" and a.color == (0, 255, 0)
+
+
+def test_recover_sends_finish_save_finish():
+    dev = FakeDevice()
+    control.recover(dev)
+    cmds = [pkt[1] for pkt, _ in dev.sends]
+    assert cmds == [0xF0, 0x02, 0xF0]
+    assert all(rid == 0x00 for _, rid in dev.sends)
+
+
+def test_cli_recover_no_resync():
+    from ak820 import cli
+    dev = CliFakeDevice()
+    rc = cli.cmd_recover(resync=False, finder=lambda: dev)
+    assert rc == 0 and dev.closed
+    assert [pkt[1] for pkt, _ in dev.sends] == [0xF0, 0x02, 0xF0]   # no clock transaction
+
+
+def test_cli_recover_with_resync_runs_clock():
+    from ak820 import cli
+    dev = CliFakeDevice()
+    rc = cli.cmd_recover(resync=True, finder=lambda: dev)
+    assert rc == 0
+    cmds = [pkt[1] for pkt, _ in dev.sends]
+    assert cmds[:3] == [0xF0, 0x02, 0xF0]                 # recover
+    assert cmds[3:] == [0x18, 0x28, 0x01, 0xF0]           # then sync-clock transaction
+
+
+def test_cli_parser_recover():
+    from ak820 import cli
+    a = cli.build_parser().parse_args(["recover"])
+    assert a.command == "recover" and a.resync is True
+    a2 = cli.build_parser().parse_args(["recover", "--no-resync"])
+    assert a2.resync is False
