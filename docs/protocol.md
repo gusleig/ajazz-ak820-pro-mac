@@ -505,3 +505,17 @@ transport like clock/RGB.
 
 Image encoding (for the libusb path): 128x128, **RGB565 little-endian** (`(r>>3)<<11 |
 (g>>2)<<5 | (b>>3)`), 32768 bytes, split into 9 x 4123-byte chunks padded with `0xFF`.
+
+### LCD upload: blocked on macOS (both transports) — confirmed
+Tested both ways on macOS; neither works for the interrupt-OUT data path on interface 2:
+- **hidapi `write()`** to `0xFF68` blocks/hangs at every size (64 / 1024 / 4096 bytes).
+- **pyusb/libusb** finds the device and sees iface-2 endpoints (`0x03` OUT, `0x84` IN), but
+  `claim_interface(2)` / `detach_kernel_driver(2)` fail with **`Errno 13 access denied`** —
+  macOS IOKit holds the HID interface and won't release it to userspace without root/kernel
+  privileges.
+
+**Conclusion:** LCD image upload is **not achievable on macOS** from a normal userspace tool.
+It would require root + libusb device capture, or a DriverKit driver — out of scope for a bare
+script. (It works on Linux, where `hidraw`/libusb can claim interface 2.) All feature-report
+features — **identify, sync-clock, set-sleep, set-rgb, and remap (next)** — are unaffected,
+since they use interface 3's feature reports.
