@@ -1,0 +1,288 @@
+# AK820 Pro HID Feature-Report Protocol (reverse-engineered)
+
+**Source:** static RE of `extracted/app/DeviceDriver.exe` (rizin 0.8.2), cross-checked vs `extracted/app/layouts/rgb-keyboard.xml`.
+**Date:** 2026-06-29
+**Binary:** 32-bit PE32 MFC C++ app, SONiX VID 0x0C45, PIDs 0x8009 / 0x800A / 0xFDFD.
+
+---
+
+## Transport envelope
+
+`HidD_SetFeature(handle, buf, 0x41)` — the third argument is **65 bytes** (0x41), not 64.
+
+| Byte | Meaning |
+|------|---------|
+| 0 | HID report ID = **0x04** (prepended by OS/driver layer before the 64-byte payload) |
+| 1 | **Opcode** — identifies the command type |
+| 2..63 | Opcode-specific payload (see per-command tables below) |
+
+> **Note on report ID**: The task brief assumed report_id = 0x00. Disassembly of `fcn.0044eed0` showed `mov word [s], 0x1804` — little-endian 16-bit write — meaning `buf[0] = 0x04`, `buf[1] = 0x18`. The report ID byte forwarded to `HidD_SetFeature` is **0x04**.
+>
+> **Note on Python transport.py**: The current `send_feature` prepends `b"\x00"` (report_id=0). This must be updated to `b"\x04"` once protocol validation is complete.
+
+Inter-report delay: **35 ms** (from `cmd_delaytime=35` in `rgb-keyboard.xml`).
+
+`HidD_GetFeature` is called via a dynamically loaded function pointer (ptr at `0x0059509c`). No direct CALL xrefs were resolved statically; read-back behavior is described per-command below.
+
+### Alternative bulk transport (screen pixel data)
+
+Screen frame pixel data does NOT use HID feature reports. It uses:
+
+```
+DeviceIoControl(handle, 0x000B0192, pixelData, dataSize, NULL, 0, &bytesReturned, NULL)
+```
+
+IOCTL `0x000B0192` decoded: DeviceType = 0x0B (keyboard), Function = 0x064, Method = 2 (METHOD_OUT_DIRECT), Access = 0.
+Implemented in `fcn.004514e0`. See "LCD / screen commands" section.
+
+---
+
+## Transaction structure
+
+Every multi-step transaction follows this pattern:
+
+```
+0x18  (begin / handshake)     ← always first
+  ... command-specific reports ...
+0x02  (commit / finalize)     ← do_readback=1, always penultimate
+0xF0  (save to flash)         ← do_readback=0, last; omitted in read-only paths
+```
+
+---
+
+## Opcode table
+
+| Opcode | Name | Used in | Notes |
+|--------|------|---------|-------|
+| 0x02 | Commit / finalize | all transactions | `do_readback=1`; triggers a `HidD_GetFeature` read-back |
+| 0x11 | Key layout upload A | `fcn.00418420` | Used when `flag == 0` |
+| 0x13 | Data payload begin | multiple features | `buf[8] = 1` always |
+| 0x15 | Lighting block data | `fcn.0042d6f0` | `buf[8]` = block counter; `buf[6..7]` = 0x55AA |
+| 0x17 | Pre-settings probe | `fcn.00414060` | Purpose unclear; single use in basic-settings sequence |
+| 0x18 | Begin / handshake | all transactions | First report of any sequence |
+| 0x19 | Lighting profile begin | `fcn.0042d6f0` | |
+| 0x00 | Raw settings payload | `fcn.00414060` | `buf[62..63]` = 0x55AA tail |
+| 0x23 | Key layout type select | `fcn.0044ba10` | `buf[4]` = 3 (wired) or 9 (wireless?) |
+| 0x27 | Key layout upload B | `fcn.00418420` | Used when `flag != 0`; `buf[8]` = 9 |
+| 0x28 | LCD / RTC mode | `fcn.00423940` | `buf[8]` = 1 |
+| 0x72 | Firmware chunk | `fcn.00422980` | 4096-byte blocks; `buf[2]` = firmware version byte |
+| 0x80 | Media key payload | `fcn.0044b900` | See note on report-ID override below |
+| 0xF0 | Save to flash | most write paths | `do_readback=0`; last report in transaction |
+| 0xF5 | Screen upload begin | `fcn.0042aee0` | `buf[8]` = 3 or 9 depending on mode |
+
+---
+
+## Settings commands
+
+### Basic settings (fcn.00414060)
+
+Transaction: `0x18` → `0x17` → `0x00` (payload) → `0x02` → `0xF0`
+
+**Opcode 0x00 payload layout:**
+
+| Byte(s) | Value |
+|---------|-------|
+| 0 | 0x04 (report ID) |
+| 1 | 0x00 (opcode) |
+| 4 | `fn_switch` byte |
+| 8 | `key_respondtime` (integer from XML `_wtoi`, units: ms response time tier) |
+| 22 | `sleep_time` |
+| 37 | `fn_switch` flag (duplicate) |
+| 62..63 | 0x55 0xAA (magic tail) |
+
+### Key layout type select (fcn.00441ba10 / 0x23)
+
+| Byte | Value |
+|------|-------|
+| 0 | 0x04 |
+| 1 | 0x23 |
+| 4 | 3 = wired; 9 = wireless (tentative) |
+
+---
+
+## RGB / lighting commands
+
+### Lighting profile begin (fcn.0042d6f0, opcode 0x19)
+
+Transaction: `0x18` → `0x19` → `0x15` (×N blocks) → `0x02` → `0xF0`
+
+**Opcode 0x15 block data:**
+
+| Byte(s) | Value |
+|---------|-------|
+| 0 | 0x04 |
+| 1 | 0x15 |
+| 6..7 | 0x55 0xAA |
+| 8 | Block counter (increments per report) |
+| 9..62 | RGB data for this block |
+
+### RGB mode payload (fcn.0042b100, follows opcode 0x13)
+
+Sent after a `0x13` data-payload-begin report.
+
+| Byte(s) | Value |
+|---------|-------|
+| 0 | RGB mode byte (loaded from object+0x804) |
+| 1 | Color component low byte |
+| 2 | Color component high byte |
+| 3 | Color component extended byte |
+| 8 | R channel parameter |
+| 9 | G channel parameter |
+| 10 | B channel parameter |
+| 14..15 | 0x55 0xAA |
+
+---
+
+## Key remap commands
+
+### Key layout upload (fcn.00418420)
+
+Two sub-opcodes depending on layout type:
+
+- **Opcode 0x11** (`flag == 0`): standard wired key layout upload
+- **Opcode 0x27** (`flag != 0`): alternate upload; `buf[8] = 9`
+
+Both use a bulk `memcpy` of an opaque key-map struct. The exact byte-offset-to-key-index mapping within that struct was not resolved by static RE alone (see Open questions).
+
+### Key index mapping (from rgb-keyboard.xml)
+
+The XML defines 81 keys with `key_index` = `light_index`:
+
+| Row | key_index range |
+|-----|----------------|
+| F-row | 1–13 |
+| Number row | 19–31 |
+| Q-row | 37–49 |
+| A-row | 55–67 |
+| Z-row | 73–85 |
+| Bottom row | 91–102 |
+| Backspace | 103 |
+| Nav cluster | 117–121 |
+
+Selected HID usage codes from the XML (`code` attribute):
+- Esc = 0x29, Tab = 0x2B, CapsLock = 0x39
+- A = 0x04, B = 0x05, ..., Z = 0x1D
+- Space = 0x2C, Enter = 0x28, Backspace = 0x2A
+- Left Shift = 0xE1, Right Shift = 0xE5, Left Ctrl = 0xE0
+
+The `key_index` values (1–121, non-contiguous per the row gaps above) appear to be the indices used in remap payload buffers. The exact encoding (which buf byte receives which key_index entry) requires USB capture to confirm.
+
+---
+
+## LCD / screen commands
+
+### Screen upload begin (fcn.0042aee0, opcode 0xF5)
+
+| Byte | Value |
+|------|-------|
+| 0 | 0x04 |
+| 1 | 0xF5 |
+| 8 | 3 or 9 (mode selector) |
+
+### Pixel data bulk transfer
+
+Screen frame pixel data is sent via `DeviceIoControl`, NOT via `HidD_SetFeature`.
+
+```
+DeviceIoControl(
+    handle,
+    0x000B0192,    // IOCTL
+    pixelData,     // input buffer (raw pixel bytes)
+    dataSize,      // size of pixelData
+    NULL, 0,
+    &bytesReturned,
+    NULL
+)
+```
+
+Screen parameters (from xml): 128×128 pixels, GIF header length = 256 bytes, max frames = 140.
+
+### RTC / LCD contrast (fcn.00423940, opcode 0x28 then dynamic)
+
+Transaction: `0x18` → `0x28` → (RTC payload) → `0x02` → `0xF0`
+
+**RTC/contrast payload layout:**
+
+| Byte | Value |
+|------|-------|
+| 0 | 0x04 |
+| 1 | `LCD_contrast_idx + 1` (1-based contrast index) |
+| 2 | 0x5A (magic?) |
+| 3 | `year - 2000` (e.g. 2026 → 26) |
+| 4 | month (1–12) |
+| 5 | minutes (0–59) |
+| 6 | hours (0–23) |
+| 7 | day (1–31) |
+| 8 | seconds (0–59) |
+| 10 | `year % 100` |
+| 62..63 | 0x55 0xAA |
+
+---
+
+## Firmware update
+
+### Firmware chunk (fcn.00422980, opcode 0x72)
+
+Firmware is uploaded in 4096-byte blocks.
+
+| Byte | Value |
+|------|-------|
+| 0 | 0x04 |
+| 1 | 0x72 |
+| 2 | Firmware version byte |
+| 3..63 | Firmware chunk data (first 61 bytes of block) |
+
+Subsequent reports carry continuation data (exact framing not fully resolved).
+
+---
+
+## Media key commands
+
+### Media key payload (fcn.0044b900)
+
+> **Warning:** This report type has an anomalous `buf[0] = 0x80`. It is unclear whether 0x80 is a distinct HID report ID (separate from the standard 0x04) or whether it is the first payload byte of a report still sent with report_id 0x04. USB capture is needed to resolve this.
+
+Tentative layout:
+
+| Byte | Value |
+|------|-------|
+| 0 | 0x80 (report ID or first payload byte — see warning above) |
+| 9 | Media key configuration byte |
+| 14..15 | 0x55 0xAA |
+
+---
+
+## Magic constants
+
+| Value | Meaning |
+|-------|---------|
+| 0x04 | HID report ID used for all standard feature reports |
+| 0x55AA | Tail marker at buf[62..63] (many command types) |
+| 0x5A | Byte 2 of RTC/contrast payload (purpose unclear) |
+| 35 ms | Inter-report delay (`cmd_delaytime` from XML) |
+| 0x41 | Buffer size passed to `HidD_SetFeature` (= 65 bytes) |
+| 0x000B0192 | `DeviceIoControl` IOCTL for screen pixel bulk transfer |
+
+---
+
+## Community / cross-check
+
+SONiX (VID 0x0C45) controllers are used across many OEM keyboards (Royal Kludge, Epomaker, Redragon, etc.). The transaction pattern (begin → data → commit → save) and the 0x55AA magic tail are consistent with behavior documented by the `keylight-ajazz` and `RkRgb` community projects for related SONiX firmware. No AJAZZ AK820 Pro-specific open-source tooling was found that independently confirms these exact opcodes; USB capture remains the definitive validation path.
+
+---
+
+## Open questions
+
+The following could not be resolved by static RE alone. Each is a candidate for a USB-capture follow-up pass.
+
+1. **Exact key_index → buffer offset mapping in remap reports (0x11 / 0x27):** Both paths do a bulk `memcpy` of an opaque struct. The precise byte position of each key's HID usage code within the 64-byte report is not recoverable without runtime observation.
+
+2. **0x80 media key report disambiguation:** Whether `buf[0] = 0x80` is a second HID report ID or a payload byte within a 0x04 report.
+
+3. **GIF frame framing over DeviceIoControl:** The 256-byte `gif_headlength` header structure and per-frame boundaries within the bulk data stream were not traced in the binary.
+
+4. **Opcode 0x17 semantics:** Single use in the basic-settings sequence, appearing before the 0x00 payload report. Purpose is unknown; it may be a device-state query ("are you ready?").
+
+5. **HidD_GetFeature call sites:** The function pointer at `0x0059509c` had no direct CALL xrefs resolved by `axt`. It may be called through a vtable or indirect dispatch not traced by static analysis. The read-back response format is therefore unknown.
+
+6. **Report ID discrepancy with transport.py:** Current `transport.py` `send_feature()` prepends `b"\x00"` (report_id=0). The binary uses report_id=0x04. This must be reconciled before any command implementation; USB capture can confirm which value the device accepts.
