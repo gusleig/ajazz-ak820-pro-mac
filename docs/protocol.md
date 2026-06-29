@@ -401,3 +401,30 @@ Report descriptors (verified):
   and changes the GET_FEATURE response (the request→response loop). That is the next probe.
 - `transport.select_interface` must target `0xFF13` (wired) explicitly with report id `0x00`,
   not the `0xFF00`/`0x04` assumptions.
+
+---
+
+## CONFIRMED: bidirectional config works on macOS via 0xFF13 (request→response loop)
+
+Controlled write test on the **wired** keyboard, interface **if3 `0xFF13`**, report id `0x00`,
+65-byte buffer (1 report-id + 64 payload):
+
+```
+baseline GET_FEATURE            -> 00 00 00 00 00 ... (all zero)
+SET_FEATURE  00 18 00 ...       -> device accepts the write (opcode 0x18 = begin)
+GET_FEATURE (read-back)         -> 00 18 00 00 FF 00 00 ... (NON-ZERO)
+```
+
+Interpretation:
+- The device **processes `SET_FEATURE` commands and returns a response via `GET_FEATURE`** on
+  this interface. The read-back **echoes the opcode** (`0x18` at payload offset 1, i.e. buffer
+  byte 1) and sets a **status byte `0xFF` at buffer offset 4** (payload offset 3) — likely an
+  ACK / "ready" code.
+- This is the `do_readback=1` request/response loop seen in the Windows binary, reproduced on
+  macOS. **The read-back differential discovery method is viable here.**
+
+### Confirmed working parameters (macOS, wired PID 0x8009)
+- Interface: usagePage **`0xFF13`** (wired if3). Report id **`0x00`** (unnumbered). Payload 64 bytes.
+- Read: `GET_FEATURE` with a 65-byte buffer. Write: `SET_FEATURE` with `00` + 64-byte payload.
+- Tooling proven with `hidapitester`; the Python `transport`/`select_interface` must be updated
+  to target `0xFF13` + report id `0x00` (it currently assumes `0xFF00` + `0x04`).
