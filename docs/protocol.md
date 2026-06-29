@@ -331,3 +331,37 @@ via the `ak820 probe` toolkit. Concrete, observed results:
   vendor pages are `0xff60` / `0xff59`). It currently selects the correct interface
   (if=3) only by the `candidates[0]` fallback. Should be changed to prefer the
   documented config interface explicitly (e.g. usage_page `0xff60` / `MI_03`).
+
+---
+
+## Phase A discovery — DEFINITIVE BLOCKER: macOS cannot open the config interface (2026-06-29)
+
+After the dongle path failed (no read-back; blind no-save remap and lighting writes had
+no observable effect — a clear "set solid green" command did nothing), we tested **wired
+USB** (PID 0x8009) and found the root cause.
+
+### Evidence
+- `config.xml` declares the config interface as **`MI_00`** (interface 0). On the wired
+  device, interface 0 is a **keyboard collection** (`usage_page 0x0001`, `usage 0x0006`).
+- **macOS refuses to open `MI_00`** (and `MI_01` consumer/system collections):
+  every `hid.open_path` on interfaces 0 and 1 returns **`open failed`**. macOS/IOKit
+  exclusively matches keyboard/consumer HID devices to its own driver; a userspace
+  process (hidapi) cannot open them.
+- The only openable interfaces are the auxiliary **vendor** collections
+  (wired: `0xff68` if=2, `0xff13` if=3; dongle: `0xff60` if=3, `0xff59` if=4). These are
+  **not** the config channel — writes to them produce no effect and reads error.
+
+### Conclusion
+**A userspace HID tool on macOS cannot configure this keyboard's keymap/RGB.** The config
+commands must reach `MI_00`, which macOS will not grant to userspace — independent of
+cable vs dongle, report id, or report layout. This is an OS access barrier, not a
+protocol-knowledge gap; USB capture would document the bytes but still could not send
+them on macOS.
+
+### Implications for the project
+- **Remap / RGB / general config on macOS via hidapi: not achievable.** (Would work on
+  **Linux**, where `hidraw` can open the keyboard interface, or on Windows.)
+- **LCD screen may still be feasible on macOS**: the screen used a separate channel
+  (Windows `DeviceIoControl`, and a distinct vendor interface — dongle `0xff59` / wired
+  `0xff13`/`0xff68`), which macOS *can* open. Whether the screen accepts data there is
+  untested and is the one remaining macOS-viable avenue worth probing.
