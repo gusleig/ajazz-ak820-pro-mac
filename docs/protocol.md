@@ -448,3 +448,40 @@ Live tests on wired `0xFF13` (report id 0x00) via the retargeted Python tooling:
   either (a) a deeper static decompile (Ghidra) of the report-builder functions in
   `DeviceDriver.exe` (Mac-only, no extra hardware), or (b) USB capture of the official tool
   (Windows VM). Blind-guessing layouts with only human visual verification is low-yield.
+
+---
+
+## ✅ WORKING: clock sync confirmed on macOS (2026-06-29)
+
+Clock sync **works on macOS** — verified visually (screen changed to a distinctive 23:44 /
+11-22, then re-synced to real local time). This proves full end-to-end control on macOS.
+
+Credit: protocol from the community projects gohv/EPOMAKER-Ajazz-AK820-Pro,
+TaxMachine/ajazz-keyboard-software-linux, Aiacos/ajazz-control-center (the user pointed us to
+them). Aiacos's note — "envelope alone is a silent no-op; writeFeature + readFeature + delays
+make it work" — was the missing handshake.
+
+### The critical framing fix (why our earlier guesses were silent no-ops)
+The reference projects use raw libusb where `pkt[0]` is the **first DATA byte of an unnumbered
+(report-id 0) feature report**, NOT a HID report id. Via hidapi (macOS), you must send HID
+**report id `0x00`** followed by the **full 64-byte packet** (so `pkt[0]`'s 0x04/0x00 survives
+as data). Our earlier attempts put the opcode at byte 0 and dropped the 0x04 prefix → off-by-one
++ missing byte → device silently ignored them.
+
+### Working packet framing (macOS, wired PID 0x8009, interface 3 / usagePage 0xFF13)
+- Each packet is 64 bytes; on the wire send `bytes([0x00]) + packet64` (hidapi prepends report id 0).
+- After each send: ~30 ms delay + a `get_feature` read (handshake; on macOS use length 65). ~120 ms after FINISH.
+- **Control packet** = `[0]=0x04, [1]=command, [2]=byte2, [8]=byte8`, rest 0:
+  - START   = cmd `0x18`, b2 `0x00`, b8 `0x01`
+  - FINISH  = cmd `0xF0`, b2 `0x00`, b8 `0x01`
+  - SAVE    = cmd `0x02`, b2 `0x00`, b8 `0x00`
+  - time preamble = cmd `0x28`, b2 `0x00`, b8 `0x01`
+  - sleep preamble = cmd `0x17`, b2 `0x01`, b8 `0x01`
+  - mode (RGB) preamble = cmd `0x13`, b2 `0x00`, b8 `0x01`
+  - image preamble = cmd `0x72`, b2 `0x02`, b8 `0x09`
+- **Time data packet** (binary values): `[0]=0x00, [1]=0x01, [2]=0x5A, [3]=year-2000, [4]=month,
+  [5]=day, [6]=hour, [7]=minute, [8]=second, [10]=0x04, [62]=0xAA, [63]=0x55`.
+- **Sleep data packet**: `[8]=minutes-code (1/5/30 => 1/2/3), [62]=0xAA, [63]=0x55`.
+- Transaction = START → preamble → data → FINISH(0xF0). (Delimiter order is `AA` at 62, `55` at 63.)
+
+This same framing should unlock RGB lighting, sleep timer, LCD, and remap (next).
