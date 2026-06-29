@@ -90,7 +90,7 @@ Transaction: `0x18` → `0x17` → `0x00` (payload) → `0x02` → `0xF0`
 | 37 | `fn_switch` flag (duplicate) |
 | 62..63 | 0x55 0xAA (magic tail) |
 
-### Key layout type select (fcn.00441ba10 / 0x23)
+### Key layout type select (fcn.0044ba10 / 0x23)
 
 | Byte | Value |
 |------|-------|
@@ -117,6 +117,8 @@ Transaction: `0x18` → `0x19` → `0x15` (×N blocks) → `0x02` → `0xF0`
 | 9..62 | RGB data for this block |
 
 ### RGB mode payload (fcn.0042b100, follows opcode 0x13)
+
+> **Lower confidence:** the field offsets below are from `fcn.0042b100`, which was not cross-corroborated against the confirmed call-site list; treat as tentative pending USB capture.
 
 Sent after a `0x13` data-payload-begin report.
 
@@ -216,6 +218,8 @@ Transaction: `0x18` → `0x28` → (RTC payload) → `0x02` → `0xF0`
 | 8 | seconds (0–59) |
 | 10 | `year % 100` |
 | 62..63 | 0x55 0xAA |
+
+> **Uncertain:** byte 3 (year-2000) and byte 10 (year%100) yield the same value for 2000–2099 and were not confirmed instruction-by-instruction; one may be a different field (e.g. BCD or century). Confirm via USB capture.
 
 ---
 
