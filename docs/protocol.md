@@ -365,3 +365,39 @@ them on macOS.
   (Windows `DeviceIoControl`, and a distinct vendor interface — dongle `0xff59` / wired
   `0xff13`/`0xff68`), which macOS *can* open. Whether the screen accepts data there is
   untested and is the one remaining macOS-viable avenue worth probing.
+
+---
+
+## CORRECTION (2026-06-29): config IS reachable on macOS via 0xFF13 — earlier blocker was wrong
+
+The "DEFINITIVE BLOCKER" section above is **incorrect** and retained only for history.
+Re-testing with the reference C tool **`hidapitester`** (built against brew hidapi) on the
+**wired** keyboard (PID 0x8009) showed:
+
+### Per-interface open results on macOS
+| Interface | usagePage | Reports (from report descriptor) | macOS open |
+|-----------|-----------|----------------------------------|------------|
+| if0 | `0x0001` keyboard | — | **could not open** (OS-claimed) |
+| if1 | `0x000C`/`0x0001`/`0xFFFF` | — | **could not open** (OS-claimed) |
+| if2 | `0xFF68` | 64-byte **Input** + **4096-byte Output** | **opens** (likely firmware/bulk) |
+| if3 | `0xFF13` | 64-byte **Input + Output + Feature** | **opens** ✅ |
+
+Report descriptors (verified):
+- if2 `0xFF68`: `06 68 FF 09 61 A1 01  09 62 …95 40 75 08 81 02 (64B input)  09 63 …96 00 10 75 08 91 02 (4096B output)  C0`
+- if3 `0xFF13`: `06 13 FF 09 01 A1 01  09 02 …81 02 (64B input)  09 03 91 02 (64B output)  0A 00 FF B1 02 (64B feature)  C0`
+
+### The working framing (this is the fix)
+- Reports on these vendor interfaces are **unnumbered → report id `0x00`**, length **64**
+  (so a 65-byte buffer including the leading report-id byte).
+- `hidapitester --open-path <if3> --length 65 --read-feature 0` → **reads 65 bytes** (all
+  zero = empty command/response buffer). Lengths other than 65 fail with `data overrun`.
+- Our Python failure was using report id **`0x04`** (correct for the Windows MI_00 path, wrong
+  here) and/or talking to the dongle's `0xFF60` interface via the `select_interface` fallback.
+
+### Status
+- **`0xFF13` (if3) is an openable, readable vendor command/response interface on macOS.**
+  GET_FEATURE works (report id 0, 64-byte). This restores a possible read-back channel.
+- **Not yet tested:** whether SET_FEATURE/OUTPUT of a config command on `0xFF13` takes effect
+  and changes the GET_FEATURE response (the request→response loop). That is the next probe.
+- `transport.select_interface` must target `0xFF13` (wired) explicitly with report id `0x00`,
+  not the `0xFF00`/`0x04` assumptions.
