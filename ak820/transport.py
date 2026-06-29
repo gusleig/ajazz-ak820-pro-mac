@@ -1,0 +1,58 @@
+from __future__ import annotations
+import time
+import hid
+
+VENDOR_ID = 0x0C45
+KNOWN_PIDS = (0x8009, 0x800A, 0xFDFD)
+REPORT_SIZE = 64
+CMD_DELAY_S = 0.035
+
+
+def select_interface(entries: list[dict], usage_page: int | None = 0xFF00) -> dict | None:
+    candidates = [e for e in entries
+                  if e.get("vendor_id") == VENDOR_ID and e.get("product_id") in KNOWN_PIDS]
+    if not candidates:
+        return None
+    if usage_page is not None:
+        for e in candidates:
+            if e.get("usage_page") == usage_page:
+                return e
+    return candidates[0]
+
+
+class Device:
+    def __init__(self, path: bytes):
+        self._path = path
+        self._h: hid.device | None = None
+        self.info: dict = {}
+
+    def open(self) -> None:
+        h = hid.device()
+        h.open_path(self._path)
+        self._h = h
+        self.info = {
+            "manufacturer": h.get_manufacturer_string(),
+            "product": h.get_product_string(),
+            "serial": h.get_serial_number_string(),
+        }
+
+    def close(self) -> None:
+        if self._h is not None:
+            self._h.close()
+            self._h = None
+
+    def send_feature(self, payload: bytes) -> int:
+        assert self._h is not None, "device not open"
+        body = bytes(payload[:REPORT_SIZE]).ljust(REPORT_SIZE, b"\x00")
+        n = self._h.send_feature_report(b"\x00" + body)
+        time.sleep(CMD_DELAY_S)
+        return n
+
+    def get_feature(self, report_id: int, length: int = REPORT_SIZE) -> bytes:
+        assert self._h is not None, "device not open"
+        return bytes(self._h.get_feature_report(report_id, length + 1))
+
+
+def find_device() -> Device | None:
+    chosen = select_interface(hid.enumerate())
+    return Device(chosen["path"]) if chosen else None
