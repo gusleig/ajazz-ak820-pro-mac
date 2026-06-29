@@ -6,10 +6,14 @@ VENDOR_ID = 0x0C45
 KNOWN_PIDS = (0x8009, 0x800A, 0xFDFD)
 REPORT_SIZE = 64
 CMD_DELAY_S = 0.035
-DEFAULT_REPORT_ID = 0x04
+# macOS-accessible vendor config interface (wired): usage page 0xFF13 exposes a
+# 64-byte Input/Output/Feature collection. Its reports are unnumbered, so the
+# report-id byte is 0x00. (0x04 was the Windows MI_00 path, which macOS cannot open.)
+CONFIG_USAGE_PAGE = 0xFF13
+DEFAULT_REPORT_ID = 0x00
 
 
-def select_interface(entries: list[dict], usage_page: int | None = 0xFF00) -> dict | None:
+def select_interface(entries: list[dict], usage_page: int | None = CONFIG_USAGE_PAGE) -> dict | None:
     candidates = [e for e in entries
                   if e.get("vendor_id") == VENDOR_ID and e.get("product_id") in KNOWN_PIDS]
     if not candidates:
