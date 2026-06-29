@@ -290,3 +290,44 @@ The following could not be resolved by static RE alone. Each is a candidate for 
 5. **HidD_GetFeature call sites:** The function pointer at `0x0059509c` had no direct CALL xrefs resolved by `axt`. It may be called through a vtable or indirect dispatch not traced by static analysis. The read-back response format is therefore unknown.
 
 6. **Report ID discrepancy with transport.py:** Current `transport.py` `send_feature()` prepends `b"\x00"` (report_id=0). The binary uses report_id=0x04. This must be reconciled before any command implementation; USB capture can confirm which value the device accepts.
+
+---
+
+## Phase A discovery — macOS runtime findings (2026-06-29)
+
+Live probing of the connected **2.4G dongle (PID 0xFDFD)** on macOS (hidapi 0.15.0)
+via the `ak820 probe` toolkit. Concrete, observed results:
+
+### Interface map (VID 0x0C45, PID 0xFDFD)
+| Interface | usage_page | Opens on macOS? | Notes |
+|-----------|-----------|-----------------|-------|
+| if=3 | `0xff60` | yes | **Config interface** (= `MI_03` in `config.xml`). This is the one used. |
+| if=4 | `0xff59` | yes | Second vendor interface — candidate **LCD/screen** channel (for the LCD cycle). |
+| if=0/1/2 | `0x0001`/`0x000c`/`0x000d`/`0xffff` | **no — "open failed"** | Standard keyboard/consumer/system collections; seized by macOS. |
+
+### Write vs read
+- **Writes succeed at the API level**: `send_feature_report` (SET_REPORT feature) on
+  if=3 returns the full 65 bytes for report ids `0x04` and `0x00`, and `hid.write`
+  (output report) also returns 65. *No confirmation the device acted on them* — there
+  is no ACK.
+- **No read channel works.** On if=3 and if=4, all of the following return
+  `OSError: read error` for every report id tried (`0x00`–`0x09`, `0x11`, `0x27`) and
+  every length (1/8/32/64/65): `get_feature_report` (GET_REPORT feature),
+  `get_input_report` (GET_REPORT input). Polling `hid.read()` for an async input
+  report after a `0x18` begin yielded **nothing** in 600 ms.
+
+### Consequences (resolves Open Question #5; revises method)
+- **There is no read-back / snapshot channel on macOS for this device.** The Windows
+  app's `HidD_GetFeature`-based read-back (transaction `0x02 do_readback=1`) does not
+  reproduce through macOS hidapi/IOKit here.
+- The planned **read-back differential** discovery method is therefore **infeasible on
+  macOS**. Remaining ways to confirm a remap: (a) **USB capture in a Windows VM** (exact
+  bytes + reveals how/whether the app reads back), or (b) **blind write-and-type** —
+  send a guessed remap sequence, physically press the key, observe — which needs an
+  operator for every trial and likely a flash save (`0xF0`) per trial to take effect.
+
+### Bug found in `transport.select_interface`
+- It prefers `usage_page == 0xFF00`, which **does not exist** on this device (real
+  vendor pages are `0xff60` / `0xff59`). It currently selects the correct interface
+  (if=3) only by the `candidates[0]` fallback. Should be changed to prefer the
+  documented config interface explicitly (e.g. usage_page `0xff60` / `MI_03`).
