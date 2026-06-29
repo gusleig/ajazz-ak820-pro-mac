@@ -485,3 +485,23 @@ as data). Our earlier attempts put the opcode at byte 0 and dropped the 0x04 pre
 - Transaction = START → preamble → data → FINISH(0xF0). (Delimiter order is `AA` at 62, `55` at 63.)
 
 This same framing should unlock RGB lighting, sleep timer, LCD, and remap (next).
+
+---
+
+## LCD image upload — needs libusb, not hidapi (macOS, 2026-06-29)
+
+Clock/sleep/RGB work via HID **feature reports** on interface 3 (`0xFF13`). LCD image upload
+is different: the reference (EPOMAKER `usb.rs`) sends the 128x128 RGB565 image as **raw
+interrupt-OUT transfers on interface 2** (`0xFF68`, EP 0x03) — 9 chunks of 4123 bytes split
+into 64-byte packets (27-byte short packet ends each chunk), with START/preamble(`0x72`)/FINISH
+as feature reports on interface 3.
+
+**macOS finding:** `hidapi`'s `write()` to the `0xFF68` interface **blocks/hangs** (verified
+with a bounded test, both blocking and non-blocking). hidapi cannot perform the interrupt-OUT
+bulk writes that libusb does. → LCD upload on macOS requires a **pyusb/libusb** transport
+(claim interface 2, `write_interrupt`), a separate path from the hidapi feature-report tool.
+Remap, by contrast, uses feature reports on interface 3 and should work via the existing hidapi
+transport like clock/RGB.
+
+Image encoding (for the libusb path): 128x128, **RGB565 little-endian** (`(r>>3)<<11 |
+(g>>2)<<5 | (b>>3)`), 32768 bytes, split into 9 x 4123-byte chunks padded with `0xFF`.
