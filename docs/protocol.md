@@ -428,3 +428,23 @@ Interpretation:
 - Read: `GET_FEATURE` with a 65-byte buffer. Write: `SET_FEATURE` with `00` + 64-byte payload.
 - Tooling proven with `hidapitester`; the Python `transport`/`select_interface` must be updated
   to target `0xFF13` + report id `0x00` (it currently assumes `0xFF00` + `0x04`).
+
+---
+
+## 0xFF13 channel characterization (2026-06-29)
+
+Live tests on wired `0xFF13` (report id 0x00) via the retargeted Python tooling:
+- **GET_FEATURE is a loopback/echo, not device state.** Any SET_FEATURE of `00 <opcode> …`
+  reads back as `00 <opcode> 00 00 FF …` — byte 4 is always `0xFF`, even for a garbage
+  opcode (`0xAB`). The buffer echoes the command and does not expose the keymap or validate
+  the opcode. → automated read-back differential discovery is NOT possible via this buffer.
+- **Guessed lighting commands produced no visible effect** (0x19+0x15 flooded block; 0x13+mode
+  payload). Inconclusive: could be wrong layout, needs `0xF0` save, or 0xFF13 is not the
+  effective config channel.
+
+### Net state
+- macOS **access is solved**: `0xFF13` opens, accepts writes, returns reads.
+- The blocker is now **unknown exact command byte layouts** (remap, RGB). Recovering them needs
+  either (a) a deeper static decompile (Ghidra) of the report-builder functions in
+  `DeviceDriver.exe` (Mac-only, no extra hardware), or (b) USB capture of the official tool
+  (Windows VM). Blind-guessing layouts with only human visual verification is low-yield.
