@@ -1,9 +1,11 @@
 from __future__ import annotations
 import argparse
+import datetime
 import sys
 from ak820.transport import find_device, DEFAULT_REPORT_ID
 from ak820 import protocol
 from ak820 import probe
+from ak820 import control
 
 
 def cmd_identify(finder=find_device) -> int:
@@ -89,10 +91,45 @@ def cmd_probe_send(opcode: int, sets: dict[int, int], read_report_id: int,
     return 0
 
 
+def cmd_sync_clock(when: str | None = None, finder=find_device) -> int:
+    dt = (datetime.datetime.strptime(when, "%Y-%m-%d %H:%M:%S")
+          if when else datetime.datetime.now())
+    dev = _with_device(finder)
+    if dev is None:
+        return 1
+    try:
+        dev.open()
+        control.sync_clock(dev, dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second)
+        print(f"clock synced to {dt:%Y-%m-%d %H:%M:%S}")
+    finally:
+        dev.close()
+    return 0
+
+
+def cmd_set_sleep(minutes: int, finder=find_device) -> int:
+    dev = _with_device(finder)
+    if dev is None:
+        return 1
+    try:
+        dev.open()
+        control.set_sleep(dev, minutes)
+        print(f"sleep timer set to {'never' if minutes == 0 else f'{minutes} min'}")
+    finally:
+        dev.close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ak820", description="AJAZZ AK820 Pro config tool")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("identify", help="print connected device identity (read-only)")
+
+    sc = sub.add_parser("sync-clock", help="set the keyboard clock (defaults to now)")
+    sc.add_argument("--time", dest="when", default=None,
+                    help="time as 'YYYY-MM-DD HH:MM:SS' (default: current local time)")
+    sl = sub.add_parser("set-sleep", help="set the sleep timer")
+    sl.add_argument("minutes", type=int, choices=[0, 1, 5, 30],
+                    help="0=never, or 1 / 5 / 30 minutes")
 
     pp = sub.add_parser("probe", help="developer HID discovery toolkit")
     psub = pp.add_subparsers(dest="probe_cmd", required=True)
@@ -113,6 +150,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "identify":
         return cmd_identify()
+    if args.command == "sync-clock":
+        return cmd_sync_clock(when=args.when)
+    if args.command == "set-sleep":
+        return cmd_set_sleep(minutes=args.minutes)
     if args.command == "probe":
         if args.probe_cmd == "handshake":
             return cmd_probe_handshake(report_id=args.report_id)
