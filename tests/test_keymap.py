@@ -1,7 +1,15 @@
 from pathlib import Path
+import pytest
 from ak820.keymap import load_keymap, by_name, by_index, Key
 
 XML = Path(__file__).resolve().parents[1] / "extracted/app/layouts/rgb-keyboard.xml"
+
+# The layout XML is extracted from the proprietary AJAZZ installer (gitignored, not
+# redistributed). These tests run when it's present locally; on a fresh clone they skip.
+pytestmark = pytest.mark.skipif(
+    not XML.exists(),
+    reason="layout XML not present (run the extraction step; see docs/protocol.md)",
+)
 
 def test_loads_all_keys():
     keys = load_keymap(XML)
