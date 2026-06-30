@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+#
+# ak820 lighting presets — one-word lighting moods for the AJAZZ AK820 Pro.
+#
+# Usage:
+#   presets/ak820-preset <name>
+#   presets/ak820-preset list
+#
+# Works with the keyboard connected by USB-C cable. Finds the `ak820` CLI in the
+# repo's .venv automatically; otherwise falls back to `ak820` on your PATH.
+#
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [ -x "$HERE/../.venv/bin/ak820" ]; then
+  AK="$HERE/../.venv/bin/ak820"
+elif command -v ak820 >/dev/null 2>&1; then
+  AK="ak820"
+else
+  echo "error: 'ak820' not found. Activate the venv (source .venv/bin/activate)" >&2
+  echo "       or install the tool (pip install -e .), then retry." >&2
+  exit 1
+fi
+
+rgb() { "$AK" set-rgb "$@"; }
+
+name="${1:-list}"
+case "$name" in
+  focus)  rgb --mode static  --color 1E90FF --brightness 2 ;;            # dim steady blue, low distraction
+  chill)  rgb --mode flowing --rainbow      --brightness 3 --speed 1 ;;  # slow rainbow drift
+  party)  rgb --mode spectrum --rainbow     --brightness 5 --speed 5 ;;  # bright, fast rainbow
+  gaming) rgb --mode ripples --color FF0033 --brightness 5 --speed 4 ;;  # reactive red ripples
+  work)   rgb --mode static  --color FFFFFF --brightness 4 ;;            # bright neutral white
+  night)  rgb --mode static  --color FF6600 --brightness 1 ;;            # very dim warm amber
+  calm)   rgb --mode breath  --color 8000FF --brightness 3 --speed 2 ;;  # slow purple breathing
+  off)    rgb --mode off ;;                                              # lights off
+  demo)
+    for p in work focus calm chill gaming party; do
+      echo ">>> $p"
+      "$0" "$p"
+      sleep 2.5
+    done
+    ;;
+  list|help)
+    cat <<USAGE
+ak820 lighting presets — usage: $(basename "$0") <name>
+
+  focus    dim steady blue (minimal distraction)
+  work     bright neutral white
+  calm     slow purple breathing
+  chill    slow rainbow drift
+  gaming   reactive red ripples
+  party    bright, fast rainbow
+  night    very dim warm amber
+  off      lights off
+  demo     cycle through several presets (~15s)
+
+Tip: edit this file to tweak colors/speeds or add your own preset.
+USAGE
+    ;;
+  *)
+    echo "unknown preset: $name" >&2
+    "$0" list
+    exit 1
+    ;;
+esac

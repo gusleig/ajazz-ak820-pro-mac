@@ -111,6 +111,25 @@ ak820 set-rgb --mode off
 > Tip: `static` shows your exact `--color` steady; `spectrum`/`colourful`/`rolling` look
 > best with `--rainbow`.
 
+### Lighting presets (one-word moods)
+
+For quick, named lighting moods there's a small script — `presets/ak820-preset`:
+
+```bash
+presets/ak820-preset list      # show all presets
+presets/ak820-preset focus     # dim steady blue (low distraction)
+presets/ak820-preset party     # bright, fast rainbow
+presets/ak820-preset chill     # slow rainbow drift
+presets/ak820-preset demo      # cycle through several (~15s)
+```
+
+Available presets: `focus`, `work`, `calm`, `chill`, `gaming`, `party`, `night`, `off`, `demo`.
+
+The script finds the `ak820` CLI automatically (it uses the repo's `.venv`), so you don't even
+need to activate the virtualenv. **Make your own** by editing `presets/ak820-preset` — each
+preset is one line of `set-rgb` options; copy a line, rename it, and tweak the `--mode` /
+`--color` / `--brightness` / `--speed`.
+
 ### `ak820 set-sleep` — backlight sleep timer
 
 How long until the lighting sleeps when the keyboard is idle.
