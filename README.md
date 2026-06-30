@@ -188,6 +188,20 @@ feature-report transactions (`START → preamble → data → FINISH`). Settings
 the keyboard's onboard memory. Full protocol notes are in
 [`docs/protocol.md`](docs/protocol.md).
 
+## Development
+
+Install with dev tools and run the test suite:
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+Most tests are pure and run anywhere. The keymap tests need the keyboard's layout file,
+which is extracted from the proprietary Windows installer and **not redistributed** here — so
+on a fresh clone they **skip automatically**. To run them, extract the installer locally to
+`extracted/app/` (see [`docs/protocol.md`](docs/protocol.md)).
+
 ## Credits
 
 Protocol details were reverse-engineered with the help of these community projects:
@@ -195,3 +209,8 @@ Protocol details were reverse-engineered with the help of these community projec
 - [gohv/EPOMAKER-Ajazz-AK820-Pro](https://github.com/gohv/EPOMAKER-Ajazz-AK820-Pro)
 - [TaxMachine/ajazz-keyboard-software-linux](https://github.com/TaxMachine/ajazz-keyboard-software-linux)
 - [Aiacos/ajazz-control-center](https://github.com/Aiacos/ajazz-control-center)
+- [wsclx/ak820pro-modder](https://github.com/wsclx/ak820pro-modder)
+
+## License
+
+[MIT](LICENSE) © gusleig
