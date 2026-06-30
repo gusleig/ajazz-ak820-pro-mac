@@ -1,0 +1,87 @@
+# Key remap — research summary (open problem)
+
+Everything except **key remapping** works on macOS (clock, RGB, sleep, recover). This
+documents exactly what remap needs, what we tried, and where to look — so the remaining
+gap can be researched efficiently.
+
+## The device
+
+- **AJAZZ AK820 Pro** (ANSI), SONiX MCU (reported as **Sonix SN32F299** by Aiacos), same
+  command family as the **AK980 Pro** / AK680 / AK510.
+- USB IDs: **VID `0x0C45`**, **PID `0x8009`** (wired). Configuration works over the **wired
+  USB cable only** (Bluetooth and the 2.4 GHz dongle don't expose the control channel on macOS).
+- **Not** a VIA/QMK keyboard — it uses AJAZZ's proprietary HID protocol.
+
+## The transport is SOLVED (this is the important part)
+
+We can fully drive the keyboard from macOS on the **control interface 3 / usage page `0xFF13`**
+using HID **feature reports** with this framing:
+
+- Wire buffer = HID **report id `0x00`** + a **64-byte packet**.
+- Control packets: `packet[0]=0x04`, `packet[1]=command`, params follow.
+- After each send: ~30 ms delay + a `GET_FEATURE` read (handshake — required, else silent no-op).
+- Most config is wrapped in a transaction: **`START 0x18` → preamble → data → `FINISH 0xF0`**.
+
+This exact method is **confirmed working** for clock sync (`0x28`), RGB (`0x13` + mode data),
+sleep (`0x17`), and battery query (`0x20/0x01`). So remap is *only* a question of the right
+**command bytes** — the channel itself is proven.
+
+## What remap needs — two candidate protocols
+
+### A) Per-key command `0x05` (Aiacos AK680/AK510 family) — TRIED, did NOT work
+From `Aiacos/ajazz-control-center` (`proprietary_protocol.hpp`):
+```
+setKeycode: [0x04, 0x05, layer, row, col, keycode_hi, keycode_lo]   (keycode = HID usage, big-endian)
+commit:     [0x04, 0x0E, ...]                                       (CmdCommitEeprom)
+```
+- We sent this for **Right Ctrl (row 5, col 14) → B (0x05)**, both **bare** and wrapped in
+  `START/FINISH`, as feature reports on `0xFF13`. **No effect** — Right Ctrl still acts as Ctrl.
+- Why it likely fails: Aiacos's backend is the **AK680/AK510 family format, explicitly
+  "not field-confirmed"** on this board — and we already know their **RGB** format (`0x08`/`0x09`)
+  is *different* from what actually works on the AK820 Pro (the `0x13`-based gohv/TaxMachine
+  format). So the `0x05` per-key command is probably **not implemented in AK820 Pro firmware**.
+
+### B) Full key-table upload `0x11`/`0x27` (official AJAZZ Windows app) — NOT yet decoded
+From disassembling the official `DeviceDriver.exe` (`fcn.00418420`, rizin):
+- Opcode **`0x11`** wired / **`0x27`** wireless, inside the `START 0x18 → … → FINISH` envelope.
+- It is **not per-key** — it's a loop that uploads the **entire key table** (~780-byte / `0x30c`
+  buffer, sent as multiple 64-byte reports), packing fields out of the app's per-key binding objects.
+- We could **not cheaply extract** the exact per-key byte offsets from static RE (the packing loop
+  is large and indirect). This is the format the AK820 Pro actually uses.
+
+## What we've tried (all on the confirmed `0xFF13` feature-report channel)
+
+| Attempt | Result |
+|---|---|
+| `0x05` per-key (Ctrl_R→B), bare | no effect |
+| `0x05` per-key, wrapped in `START`/`commit 0x0E`/`FINISH` | no effect |
+
+(Verification is by physically pressing the key — there's no usable read-back of the keymap.)
+
+## The open question
+
+**What exact bytes does the AK820 Pro accept to remap a key?** Almost certainly the
+full-table `0x11`/`0x27` format. We need either its per-key byte layout, or any confirmed
+per-key command this firmware honors.
+
+## Most reliable way to get it: USB capture
+
+Capture the **official Windows app** remapping a single key and diff the bytes. A guide is in
+[`USB-CAPTURE-GUIDE.md`](USB-CAPTURE-GUIDE.md). Capturing **2–3 single-key remaps**
+(different keys → different targets) + a reset lets the offsets be decoded by diffing.
+
+## Research leads / search terms
+
+- "AJAZZ AK820 Pro key remap / keymap HID protocol", "0c45:8009 remap capture"
+- "SONiX SN32F299 HID keymap command", "Sonix keyboard 0x11 keymap report"
+- AJAZZ family captures for **AK680 / AK820 (non-Pro) / AK980 Pro** remap — the table format may match
+- Projects checked (none implement remap): `gohv/EPOMAKER-Ajazz-AK820-Pro`,
+  `TaxMachine/ajazz-keyboard-software-linux`, `Aiacos/ajazz-control-center`
+  (lists per-key remap as an **unbuilt** feature), `KyleBoyer/TFTTimeSync` (clock only)
+- Whether the keyboard has any **VIA/Vial**-style alternate mode (unlikely, but would make remap trivial)
+
+## If a layout is found
+
+Implement `ak820 remap --key <name> --to <name>` (+ `--reset`, `--dry-run`) using the existing
+`0xFF13` feature-report transport and the `row/col` + HID `code` already parsed from
+`extracted/app/layouts/rgb-keyboard.xml` by `ak820/keymap.py`. Verify by typing.
