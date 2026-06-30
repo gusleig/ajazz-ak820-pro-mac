@@ -519,3 +519,18 @@ It would require root + libusb device capture, or a DriverKit driver — out of 
 script. (It works on Linux, where `hidraw`/libusb can claim interface 2.) All feature-report
 features — **identify, sync-clock, set-sleep, set-rgb, and remap (next)** — are unaffected,
 since they use interface 3's feature reports.
+
+---
+
+## Dongle (2.4 GHz) NOT supported for config — tested (2026-06-30)
+
+Tested the 2.4 GHz dongle (PID `0xFDFD`) with the corrected framing that works wired:
+- Dongle config interface is `0xFF60` (if3 / `MI_03`), not `0xFF13`.
+- Handshake **send** succeeds, but `get_feature` read-back **errors** (`read error`) — unlike
+  wired `0xFF13`, which echoes cleanly.
+- A full clock-sync transaction sent over `0xFF60` had **no effect** (screen kept its own
+  running time, not the distinctive value sent). Commands are accepted at the API level but
+  do not reach the keyboard over RF.
+
+**Conclusion:** configuration works over the **wired USB cable only** (`0xFF13`). The dongle's
+RF-forwarding protocol is different and was not cracked; not needed since the cable works.
