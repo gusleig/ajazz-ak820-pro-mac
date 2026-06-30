@@ -85,3 +85,40 @@ Capture the **official Windows app** remapping a single key and diff the bytes. 
 Implement `ak820 remap --key <name> --to <name>` (+ `--reset`, `--dry-run`) using the existing
 `0xFF13` feature-report transport and the `row/col` + HID `code` already parsed from
 `extracted/app/layouts/rgb-keyboard.xml` by `ak820/keymap.py`. Verify by typing.
+
+---
+
+## Update (2026-06-30): tried wsclx/ak820pro-modder's keymap protocol — no response on our device via hidapi
+
+The modder uses a **different command family** ("online-driver"): an `0xAA`-magic frame
+(`[0xAA, cmd, size, addr_lo, addr_hi, 0, last, 0, payload…]`), report id 0, with
+**GET_KEY=18 / SET_KEY=34**, reading the **128×4-byte (512 B) table** in 56-byte chunks via
+**output reports out + input reports back** (response magic `0x55`). Slot for an ordinary key =
+`[2, 0, hid_usage, 0]` (so "type B" = `02 00 05 00`, as expected).
+
+**Tested exhaustively on our wired AK820 Pro via Python hidapi — GET_KEY never responds:**
+- Our device exposes usage pages `0xFF13` + `0xFF68` (NOT `0xFF67` like the modder's device —
+  different firmware revision).
+- `0xFF13` (if3): output-write of the GET_KEY frame does not block, but **no input report ever
+  comes back** (tried 1.5 s waits, after COMMUNICATION_START, cross-interface). A feature read
+  only **echoes** the frame (`00 aa 12 38 ff…`) — the same generic echo the clock command gives;
+  the device does not process `0xAA` here.
+- `0xFF68` (if2): **output writes block/hang** on macOS (same wall as LCD).
+- Aiacos per-key `0x05` (tried earlier): no effect.
+
+**Why the modder works elsewhere but not for us here:** its keymap path relies on
+**output+input reports** on a control interface (`0xFF67`) our firmware doesn't expose; on our
+interfaces, the feature channel (`0xFF13`) only echoes the `0xAA` frame and the output channel
+(`0xFF68`) blocks under macOS hidapi. This is the same macOS output-report limitation that
+blocks LCD.
+
+### Net conclusion for remap on our device
+- The **`0xAA` online-driver keymap protocol does not respond** on this keyboard via Python
+  hidapi on macOS.
+- The path most likely to work on **our** device is the **official app's `0x11`/`0x27`
+  full-table remap sent as FEATURE reports on `0xFF13`** — the *same channel* that already
+  works for clock/RGB/sleep. We only lack the table byte-layout → **USB capture of the official
+  app remapping one key** remains the reliable way to get it.
+- Alternatively, a **WebHID** approach (Chrome/Tauri, as the modder uses) may reach the
+  output/input keymap channel where Python hidapi cannot — worth trying the modder app itself
+  on macOS, or a WebHID page, if avoiding a Windows capture is preferred.
