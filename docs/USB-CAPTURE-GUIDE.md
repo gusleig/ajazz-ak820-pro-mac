@@ -87,6 +87,36 @@ Any **one** of these works (in order of preference):
    ```
    Paste the output + which key→target it was.
 
+## 6b. Replaying a capture on macOS (`ak820 replay`)
+
+The CLI can **replay** a captured packet sequence directly on macOS via the working
+`0xFF13` feature channel — so once you capture the official driver remapping a key, we can
+replay those exact bytes and confirm they work *before* decoding the layout. This is already
+built and verified (we replayed a known clock-sync trace and the screen changed).
+
+Trace format — one packet per line (file `whatever.jsonl` or `.hex`):
+
+```jsonl
+{"data": "04 11 00 ...", "type": "feature", "report_id": 0, "delay_ms": 30}
+```
+or just hex per line (defaults to a feature report, report id 0):
+```
+04 11 00 ...
+```
+`data` is the report **payload** (the 64 bytes after the report-id byte). For a Windows
+capture, the buffer's leading `04` is a *data* byte — keep it in `data` and leave
+`report_id` at `0` (that's the macOS framing we proved). Comments (`#`) and blank lines are ok.
+
+Run it:
+```bash
+ak820 replay mytrace.jsonl --dry-run     # print packets, send nothing
+ak820 replay mytrace.jsonl               # send them to the keyboard
+```
+
+So the capture→replay loop is: capture one remap → convert the SET_FEATURE writes to a
+trace file (payload hex per line) → `ak820 replay` → press the key to confirm. Once a replay
+remaps a key, those bytes are the spec to decode into `ak820 remap`.
+
 ## 7. Then what
 
 From the diffs between captures A/B/C I'll work out:
