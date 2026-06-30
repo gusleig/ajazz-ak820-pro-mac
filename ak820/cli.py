@@ -6,6 +6,7 @@ from ak820.transport import find_device, DEFAULT_REPORT_ID
 from ak820 import protocol
 from ak820 import probe
 from ak820 import control
+from ak820 import replay as replay_mod
 
 
 def cmd_identify(finder=find_device) -> int:
@@ -162,6 +163,27 @@ def cmd_recover(resync: bool = True, finder=find_device) -> int:
     return 0
 
 
+def cmd_replay(path: str, default_delay_ms: int = 30, handshake: bool = True,
+               dry_run: bool = False, finder=find_device) -> int:
+    with open(path, "r") as f:
+        packets = replay_mod.parse_trace(f.read())
+    print(f"loaded {len(packets)} packet(s) from {path}")
+    if dry_run:
+        replay_mod.replay(None, packets, dry_run=True)
+        return 0
+    dev = _with_device(finder)
+    if dev is None:
+        return 1
+    try:
+        dev.open()
+        n = replay_mod.replay(dev, packets, default_delay_ms=default_delay_ms,
+                              handshake=handshake)
+        print(f"replayed {n} packet(s)")
+    finally:
+        dev.close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ak820", description="AJAZZ AK820 Pro config tool")
     sub = p.add_subparsers(dest="command", required=True)
@@ -187,6 +209,13 @@ def build_parser() -> argparse.ArgumentParser:
     rc = sub.add_parser("recover", help="clear a stuck transaction (e.g. frozen screen)")
     rc.add_argument("--no-resync", dest="resync", action="store_false",
                     help="don't re-sync the clock afterward")
+
+    rp = sub.add_parser("replay", help="replay a captured HID packet trace (for remap RE)")
+    rp.add_argument("trace", help="path to a trace file (JSONL or hex-per-line)")
+    rp.add_argument("--delay-ms", type=int, default=30, help="default inter-packet delay")
+    rp.add_argument("--no-handshake", dest="handshake", action="store_false",
+                    help="skip the GET_FEATURE read after each packet")
+    rp.add_argument("--dry-run", action="store_true", help="print packets, send nothing")
 
     pp = sub.add_parser("probe", help="developer HID discovery toolkit")
     psub = pp.add_subparsers(dest="probe_cmd", required=True)
@@ -216,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
                            args.brightness, args.speed, args.direction)
     if args.command == "recover":
         return cmd_recover(resync=args.resync)
+    if args.command == "replay":
+        return cmd_replay(args.trace, default_delay_ms=args.delay_ms,
+                          handshake=args.handshake, dry_run=args.dry_run)
     if args.command == "probe":
         if args.probe_cmd == "handshake":
             return cmd_probe_handshake(report_id=args.report_id)

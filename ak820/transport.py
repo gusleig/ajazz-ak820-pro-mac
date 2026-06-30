@@ -59,6 +59,16 @@ class Device:
             raise RuntimeError("device not open")
         return bytes(self._h.get_feature_report(report_id, length + 1))
 
+    def send_output(self, payload: bytes, report_id: int = DEFAULT_REPORT_ID) -> int:
+        """Send an HID OUTPUT report (hid_write). Note: on some macOS vendor
+        interfaces (e.g. 0xFF68) this can block — feature reports are preferred."""
+        if self._h is None:
+            raise RuntimeError("device not open")
+        body = bytes(payload[:REPORT_SIZE]).ljust(REPORT_SIZE, b"\x00")
+        written = self._h.write(bytes([report_id]) + body)
+        time.sleep(CMD_DELAY_S)
+        return max(0, written - 1)
+
 
 def find_device() -> Device | None:
     chosen = select_interface(hid.enumerate())
