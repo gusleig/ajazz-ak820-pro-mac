@@ -534,3 +534,22 @@ Tested the 2.4 GHz dongle (PID `0xFDFD`) with the corrected framing that works w
 
 **Conclusion:** configuration works over the **wired USB cable only** (`0xFF13`). The dongle's
 RF-forwarding protocol is different and was not cracked; not needed since the cable works.
+
+---
+
+## Key remap analysis (2026-06-30) — harder than the other features
+
+- **No reference project implements remap.** gohv/EPOMAKER and TaxMachine cover lighting,
+  sleep, clock, GIF only; Aiacos lists per-key remap as an unbuilt feature. Nothing to port.
+- **Binary analysis** (`fcn.00418420`, rizin): remap uses the same transaction envelope
+  (`START 0x18 → opcode → ... → FINISH`), opcode **`0x11` wired / `0x27` wireless**
+  (`mov 0x11 / mov 0x27 / cmovne`). But it is a **loop that uploads the entire key table**:
+  it iterates the app's per-key binding objects (vector at `obj+0x7f8`, count at `obj+0x820`)
+  and packs fields (`+0x4`, `+0xd`, `+0x18`, ...) into a ~780-byte (`0x30c`) buffer sent as
+  multiple 64-byte reports. Not a simple per-key command.
+- **Consequence:** the exact per-key byte layout is not cheaply recoverable. Best paths:
+  (a) **USB capture** of a single-key remap in the Windows app (shows exactly which bytes
+  change — most reliable for remap), or (b) deep static RE tracing the packing loop
+  (time-intensive, uncertain). Verification needs write-and-type (no usable read-back), and a
+  wrong full-table write risks scrambling all keys (factory-reset recoverable).
+- Clock/RGB/sleep shipped because they are small fixed-layout packets; remap is not.
