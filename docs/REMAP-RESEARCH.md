@@ -122,3 +122,22 @@ blocks LCD.
 - Alternatively, a **WebHID** approach (Chrome/Tauri, as the modder uses) may reach the
   output/input keymap channel where Python hidapi cannot — worth trying the modder app itself
   on macOS, or a WebHID page, if avoiding a Windows capture is preferred.
+
+---
+
+## Update (2026-06-30 #2): runbook's output-report path tested — definitively negative
+
+Per `ak820_pro_macos_remap_runbook.md` Step 2 (try `0xAA` keymap as **OUTPUT reports**, not
+feature reports), tested rigorously on the wired board:
+- **No `0xFF67`** interface exists (usage pages are `0x1, 0xc, 0xFF13, 0xFF68, 0xFFFF`).
+- `0xAA` commands as **output reports on `0xFF13`** — `GET_DEVICE_INFO (0x10)`, `GET_KEY (0x12)`,
+  `GET_FN_KEY (0x16)`, `GET_GAME_MODE (0x11)` — **all return no input report** (writes don't
+  block; the device simply never replies with a `0x55` frame).
+
+**Conclusion:** the online-driver `0xAA` protocol is **not implemented on this firmware** over
+any macOS-accessible interface. Runbook decision-tree steps 1–2 are exhausted (negative).
+Next per the runbook: **(Step 5) run `ak820pro-modder` directly** to see if the purpose-built
+app can read the keymap on this board/firmware on macOS — if it can, copy its exact transport;
+if it can't, the firmware differs and the only path is **(Step 6) capture the official Windows
+driver** (prefer API hooks on `HidD_SetFeature`, baseline/change/restore) and **replay** the
+`0x11`/`0x27` feature-report sequence on `0xFF13` (the channel proven for clock/RGB).
