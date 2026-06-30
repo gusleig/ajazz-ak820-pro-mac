@@ -141,3 +141,26 @@ app can read the keymap on this board/firmware on macOS — if it can, copy its 
 if it can't, the firmware differs and the only path is **(Step 6) capture the official Windows
 driver** (prefer API hooks on `HidD_SetFeature`, baseline/change/restore) and **replay** the
 `0x11`/`0x27` feature-report sequence on `0xFF13` (the channel proven for clock/RGB).
+
+---
+
+## Update (2026-06-30 #3): built & ran ak820pro-modder's CLI on this board — same macOS wall
+
+Installed Rust, built `ak820pro-modder`'s `ak820-cli` (v0.7.0-beta) from source, ran it
+against the wired keyboard on macOS:
+- `ak820 list` → sees our 9 interfaces (`0xFF13`, `0xFF68`, …); **no `0xFF67`** (their docs'
+  control endpoint).
+- `ak820 probe` → opens **interface 2 / `0xFF68`** as the control interface, reports
+  "Connected: true" (open only — no I/O yet).
+- `ak820 info` (reads firmware/battery/profile via the `0xAA` protocol) →
+  **`Error: IOHIDDeviceSetReport failed: (0xE00002D6) I/O Timeout`** writing to `0xFF68`.
+
+**Conclusion:** the modder tool **cannot talk to this keyboard either** — its control protocol
+writes to `0xFF68`, which **times out at the macOS IOKit layer** on our board (the same wall our
+Python `write()` hit). It uses Rust hidapi (the GUI shares this backend), so the GUI fails the
+same way. It works on devices whose control interface is reachable (firmware 1.07 exposes a
+working endpoint); our firmware does not. This **closes the "run the modder" avenue**.
+
+Net: the only remaining remap path on this board is the official app's `0x11`/`0x27` full-table
+remap over **FEATURE reports on `0xFF13`** (the channel that works for clock/RGB) → **USB capture
+→ `ak820 replay` → decode**. The replay harness is built and verified.
