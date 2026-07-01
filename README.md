@@ -185,8 +185,13 @@ keyboard.
 The keyboard is a SONiX-based device (USB VID `0x0C45`). This tool talks to its vendor
 HID **control interface** (`0xFF13`) over the wired USB connection using 64-byte HID
 feature-report transactions (`START → preamble → data → FINISH`). Settings are saved to
-the keyboard's onboard memory. Full protocol notes are in
-[`docs/protocol.md`](docs/protocol.md).
+the keyboard's onboard memory.
+
+More docs:
+- [`docs/protocol.md`](docs/protocol.md) — byte-level HID protocol
+- [`docs/DISCOVERY-LOG.md`](docs/DISCOVERY-LOG.md) — how it was reverse-engineered (the path, blockers, and learnings)
+- [`docs/REMAP-RESEARCH.md`](docs/REMAP-RESEARCH.md) — the open key-remap problem
+- [`docs/USB-CAPTURE-GUIDE.md`](docs/USB-CAPTURE-GUIDE.md) — capture → `ak820 replay` workflow
 
 ## Development
 
